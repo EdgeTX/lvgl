@@ -49,7 +49,7 @@ typedef enum {
     LV_EVENT_SCROLL_BEGIN,        /**< Scrolling begins. The event parameter is a pointer to the animation of the scroll. Can be modified */
     LV_EVENT_SCROLL_THROW_BEGIN,
     LV_EVENT_SCROLL_END,          /**< Scrolling ends */
-    LV_EVENT_SCROLL,              /**< Scrolling */
+    LV_EVENT_SCROLL,              /**< Scrolling. The event parameter points to the signed child displacement (lv_point_t) during dispatch. */
     LV_EVENT_GESTURE,             /**< A gesture is detected. Get gesture with `lv_indev_get_gesture_dir(lv_indev_active());` */
     LV_EVENT_GESTURE_UP,          /**< An upwards gesture is detected. Sent right after `LV_EVENT_GESTURE`. */
     LV_EVENT_GESTURE_DOWN,        /**< A downwards gesture is detected. Sent right after `LV_EVENT_GESTURE`. */

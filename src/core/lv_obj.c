@@ -1911,7 +1911,7 @@ static void lv_obj_event(const lv_obj_class_t * class_p, lv_event_t * e)
     }
     else if(code == LV_EVENT_FOCUSED) {
         if(lv_obj_is_scroll_on_focus(obj)) {
-            lv_obj_scroll_to_view_recursive(obj, LV_ANIM_ON);
+            lv_obj_scroll_to_view_recursive(obj, LV_ANIM_OFF);
         }
 
         lv_group_t * group = lv_obj_get_group(obj);

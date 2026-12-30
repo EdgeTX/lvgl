@@ -612,6 +612,8 @@ static void lv_table_event(const lv_obj_class_t * class_p, lv_event_t * e)
         lv_obj_invalidate(obj);
     }
     else if(code == LV_EVENT_KEY) {
+        if(table->row_cnt == 0 || table->col_cnt == 0) return;
+
         int32_t c = *((int32_t *)lv_event_get_param(e));
         int32_t col = table->col_act;
         int32_t row = table->row_act;
@@ -632,31 +634,18 @@ static void lv_table_event(const lv_obj_class_t * class_p, lv_event_t * e)
         else if(c == LV_KEY_DOWN) row++;
         else return;
 
+        /*Encoder steps traverse the cells in row-major order, wrapping at either end.*/
         if(col >= (int32_t)table->col_cnt) {
-            if(row < (int32_t)table->row_cnt - 1) {
-                col = 0;
-                row++;
-            }
-            else {
-                col = table->col_cnt - 1;
-            }
+            col = 0;
+            row++;
         }
         else if(col < 0) {
-            if(row != 0) {
-                col = table->col_cnt - 1;
-                row--;
-            }
-            else {
-                col = 0;
-            }
+            col = table->col_cnt - 1;
+            row--;
         }
 
-        if(row >= (int32_t)table->row_cnt) {
-            row = table->row_cnt - 1;
-        }
-        else if(row < 0) {
-            row = 0;
-        }
+        if(row >= (int32_t)table->row_cnt) row = 0;
+        else if(row < 0) row = table->row_cnt - 1;
 
         if((int32_t)table->col_act != col || (int32_t)table->row_act != row) {
             table->col_act = col;
