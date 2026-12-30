@@ -418,7 +418,6 @@ int main(int arg, char ** argv)
 }
 #endif
 
-
 //////////////////////////////////////////////////////////////////////////////
 //////////////////////////////////////////////////////////////////////////////
 ////
@@ -451,6 +450,12 @@ typedef char stbtt__check_size16[sizeof(stbtt_int16) == 2 ? 1 : -1];
     #define STBTT_STREAM_TYPE FILE*
     #define STBTT_STREAM_READ(s,x,y) fread(x,1,y,s);
     #define STBTT_STREAM_SEEK(s,x)  fseek(s,x,SEEK_SET);
+    #define STBTT_STREAM_SEEK_AND_READ(s,o,x,y) (fseek(s,o,SEEK_SET), fread(x,1,y,s))
+#endif
+
+#ifndef STBTT_STREAM_SEEK_AND_READ
+#define STBTT_STREAM_SEEK_AND_READ(s,o,x,y) \
+    do { STBTT_STREAM_SEEK(s,o); STBTT_STREAM_READ(s,x,y); } while(0)
 #endif
 
 // heap factor sizes for various counts of objects
@@ -589,7 +594,6 @@ STBTT_DEF void stbtt_GetBakedQuad(const stbtt_bakedchar * chardata, int pw, int 
 // see discussion of "BASELINE" above.
 //
 // It's inefficient; you might want to c&p it and optimize it.
-
 
 //////////////////////////////////////////////////////////////////////////////
 //
@@ -769,7 +773,6 @@ STBTT_DEF int stbtt_InitFont(stbtt_fontinfo * info, const unsigned char * data, 
 // need to do anything special to free it, because the contents are pure
 // value data with no additional data structures. Returns 0 on failure.
 
-
 //////////////////////////////////////////////////////////////////////////////
 //
 // CHARACTER TO GLYPH-INDEX CONVERSIOn
@@ -780,7 +783,6 @@ STBTT_DEF int stbtt_FindGlyphIndex(const stbtt_fontinfo * info, int unicode_code
 // going to process, then use glyph-based functions instead of the
 // codepoint-based functions.
 // Returns 0 if the character codepoint is not defined in the font.
-
 
 //////////////////////////////////////////////////////////////////////////////
 //
@@ -916,7 +918,7 @@ STBTT_DEF unsigned char * stbtt_GetCodepointBitmap(const stbtt_fontinfo * info, 
 
 STBTT_DEF unsigned char * stbtt_GetCodepointBitmapSubpixel(const stbtt_fontinfo * info, float scale_x, float scale_y,
                                                            float shift_x, float shift_y, int codepoint, int * width, int * height, int * xoff, int * yoff);
-// the same as stbtt_GetCodepoitnBitmap, but you can specify a subpixel
+// the same as stbtt_GetCodepointBitmap, but you can specify a subpixel
 // shift for the character
 
 STBTT_DEF void stbtt_MakeCodepointBitmap(const stbtt_fontinfo * info, unsigned char * output, int out_w, int out_h,
@@ -967,7 +969,6 @@ STBTT_DEF void stbtt_GetGlyphBitmapBox(const stbtt_fontinfo * font, int glyph, f
                                        int * iy0, int * ix1, int * iy1);
 STBTT_DEF void stbtt_GetGlyphBitmapBoxSubpixel(const stbtt_fontinfo * font, int glyph, float scale_x, float scale_y,
                                                float shift_x, float shift_y, int * ix0, int * iy0, int * ix1, int * iy1);
-
 
 // @TODO: don't expose this structure
 typedef struct {
@@ -1043,8 +1044,6 @@ STBTT_DEF unsigned char * stbtt_GetCodepointSDF(const stbtt_fontinfo * info, flo
 //
 // The algorithm has not been optimized at all, so expect it to be slow
 // if computing lots of characters or very large sizes.
-
-
 
 //////////////////////////////////////////////////////////////////////////////
 //
@@ -1197,9 +1196,8 @@ static stbtt_uint8 stbtt__buf_get8(stbtt__buf * b)
         return 0;
 #ifdef STBTT_STREAM_TYPE
     long pos = (long)(b->cursor + b->offset);
-    STBTT_STREAM_SEEK(b->data, pos);
     stbtt_uint8 result;
-    STBTT_STREAM_READ(b->data, &result, 1);
+    STBTT_STREAM_SEEK_AND_READ(b->data, pos, &result, 1);
     ++b->cursor;
     return result;
 #else
@@ -1214,9 +1212,8 @@ static stbtt_uint8 stbtt__buf_peek8(stbtt__buf * b)
         return 0;
 #ifdef STBTT_STREAM_TYPE
     long pos = (long)(b->cursor + b->offset);
-    STBTT_STREAM_SEEK(b->data, pos);
     stbtt_uint8 result;
-    STBTT_STREAM_READ(b->data, &result, 1);
+    STBTT_STREAM_SEEK_AND_READ(b->data, pos, &result, 1);
     return result;
 #else
     return b->data[b->cursor];
@@ -1374,42 +1371,36 @@ static stbtt__buf stbtt__cff_index_get(stbtt__buf b, int i)
 // on platforms that don't allow misaligned reads, if we want to allow
 // truetype fonts that aren't padded to alignment, define ALLOW_UNALIGNED_TRUETYPE
 
-
 #ifdef STBTT_STREAM_TYPE
 static stbtt_uint8 ttBYTE(STBTT_STREAM_TYPE s, stbtt_uint32 offset)
 {
-    STBTT_STREAM_SEEK(s, offset);
     stbtt_uint8 r;
-    STBTT_STREAM_READ(s, &r, 1);
+    STBTT_STREAM_SEEK_AND_READ(s, offset, &r, 1);
     return r;
 }
 #define ttCHAR(s, offset)     ((stbtt_int8)ttBYTE(s,offset))
 static stbtt_uint16 ttUSHORT(STBTT_STREAM_TYPE s, stbtt_uint32 offset)
 {
-    STBTT_STREAM_SEEK(s, offset);
     stbtt_uint8 r[2];
-    STBTT_STREAM_READ(s, &r, 2);
+    STBTT_STREAM_SEEK_AND_READ(s, offset, r, 2);
     return r[0] * 256 + r[1];
 }
 static stbtt_int16 ttSHORT(STBTT_STREAM_TYPE s, stbtt_uint32 offset)
 {
-    STBTT_STREAM_SEEK(s, offset);
     stbtt_uint8 r[2];
-    STBTT_STREAM_READ(s, &r, 2);
+    STBTT_STREAM_SEEK_AND_READ(s, offset, r, 2);
     return r[0] * 256 + r[1];
 }
 static stbtt_uint32 ttULONG(STBTT_STREAM_TYPE s, stbtt_uint32 offset)
 {
-    STBTT_STREAM_SEEK(s, offset);
     stbtt_uint8 r[4];
-    STBTT_STREAM_READ(s, &r, 4);
+    STBTT_STREAM_SEEK_AND_READ(s, offset, r, 4);
     return (r[0] << 24) + (r[1] << 16) + (r[2] << 8) + r[3];
 }
 static stbtt_int32 ttLONG(STBTT_STREAM_TYPE s, stbtt_uint32 offset)
 {
-    STBTT_STREAM_SEEK(s, offset);
     stbtt_uint8 r[4];
-    STBTT_STREAM_READ(s, &r, 4);
+    STBTT_STREAM_SEEK_AND_READ(s, offset, r, 4);
     return (r[0] << 24) + (r[1] << 16) + (r[2] << 8) + r[3];
 }
 #else
@@ -1444,8 +1435,7 @@ static stbtt_int32 ttLONG(const stbtt_uint8 * p, stbtt_uint32 offset)
 {
 #ifdef STBTT_STREAM_TYPE
     stbtt_uint8 font[4];
-    STBTT_STREAM_SEEK(stream, offs);
-    STBTT_STREAM_READ(stream, font, 4);
+    STBTT_STREAM_SEEK_AND_READ(stream, offs, font, 4);
 #else
     font += offs;
 #endif
@@ -1472,8 +1462,7 @@ static stbtt_int32 ttLONG(const stbtt_uint8 * p, stbtt_uint32 offset)
         stbtt_uint32 loc = tabledir + 16 * i;
 #ifdef STBTT_STREAM_TYPE
         stbtt_uint8 buf[4];
-        STBTT_STREAM_SEEK(data, loc + 0);
-        STBTT_STREAM_READ(data, buf, 4);
+        STBTT_STREAM_SEEK_AND_READ(data, loc, buf, 4);
         if(stbtt_tag(buf, tag))
             return ttULONG(data, loc + 8);
 #else
@@ -1496,8 +1485,7 @@ static stbtt_int32 ttLONG(const stbtt_uint8 * p, stbtt_uint32 offset)
     // check if it's a TTC
 #ifdef STBTT_STREAM_TYPE
     stbtt_uint8 buf[4];
-    STBTT_STREAM_SEEK(font_collection, 0);
-    STBTT_STREAM_READ(font_collection, buf, 4);
+    STBTT_STREAM_SEEK_AND_READ(font_collection, 0, buf, 4);
     if(stbtt_tag(buf, "ttcf")) {
 #else
     if(stbtt_tag(font_collection, "ttcf")) {
@@ -1525,8 +1513,7 @@ static stbtt_int32 ttLONG(const stbtt_uint8 * p, stbtt_uint32 offset)
     // check if it's a TTC
 #ifdef STBTT_STREAM_TYPE
     stbtt_uint8 buf[4];
-    STBTT_STREAM_SEEK(font_collection, 0);
-    STBTT_STREAM_READ(font_collection, buf, 4);
+    STBTT_STREAM_SEEK_AND_READ(font_collection, 0, buf, 4);
     if(stbtt_tag(buf, "ttcf")) {
 #else
     if(stbtt_tag(font_collection, "ttcf")) {
@@ -2766,7 +2753,7 @@ static stbtt_int32 stbtt__GetGlyphGPOSInfoAdvance(const stbtt_fontinfo * info, i
     if(ttUSHORT(data, 2 + info->gpos) != 0) return 0;  // Minor version 0
 
     lookupListOffset = ttUSHORT(data, 8 + info->gpos);
-    lookupList = lookupListOffset;
+    lookupList = info->gpos + lookupListOffset;
     lookupCount = ttUSHORT(data, lookupList);
 
     for(i = 0; i < lookupCount; ++i) {
@@ -2862,7 +2849,47 @@ static stbtt_int32 stbtt__GetGlyphGPOSInfoAdvance(const stbtt_fontinfo * info, i
             }
         }
     }
+    return 0;
+}
 
+STBTT_DEF int stbtt_KernTableCheck(const stbtt_fontinfo * info)
+{
+    if(info->gpos) {
+        stbtt_uint16 lookupListOffset;
+        stbtt_uint32 lookupList;
+        stbtt_uint16 lookupCount;
+#ifdef STBTT_STREAM_TYPE
+        STBTT_STREAM_TYPE data = info->data;
+#else
+        const stbtt_uint8 * data = info->data;
+#endif
+        stbtt_int32 i;
+
+        if(!info->gpos) return 0;
+
+        if(ttUSHORT(data, 0 + info->gpos) != 1) return 0;  // Major version 1
+        if(ttUSHORT(data, 2 + info->gpos) != 0) return 0;  // Minor version 0
+
+        lookupListOffset = ttUSHORT(data, 8 + info->gpos);
+        lookupList = info->gpos + lookupListOffset;
+        lookupCount = ttUSHORT(data, lookupList);
+
+        for(i = 0; i < lookupCount; ++i) {
+            stbtt_uint16 lookupOffset = ttUSHORT(data, lookupList + 2 + 2 * i);
+            stbtt_uint32 lookupTable = lookupList + lookupOffset;
+
+            stbtt_uint16 lookupType = ttUSHORT(data, lookupTable);
+
+            if(lookupType != 2)  // Pair Adjustment Positioning Subtable
+                continue;
+
+            return 1; // we have a usable lookup table.
+        }
+        return 0;
+    }
+    else if(info->kern) {
+        return 1;
+    }
     return 0;
 }
 
@@ -3074,7 +3101,6 @@ typedef struct stbtt__edge {
     float x0, y0, x1, y1;
     int invert;
 } stbtt__edge;
-
 
 typedef struct stbtt__active_edge {
     struct stbtt__active_edge * next;
@@ -4637,7 +4663,6 @@ STBTT_DEF int stbtt_PackFontRanges(stbtt_pack_context * spc, const unsigned char
                                    stbtt_pack_range * ranges, int num_ranges);
 #endif
 
-
 STBTT_DEF void stbtt_PackFontRangesPackRects(stbtt_pack_context * spc, stbrp_rect * rects, int num_rects)
 {
     stbrp_pack_rects((stbrp_context *)spc->pack_info, rects, num_rects);
@@ -4711,7 +4736,6 @@ STBTT_DEF int stbtt_PackFontRange(stbtt_pack_context * spc, const unsigned char 
     return stbtt_PackFontRanges(spc, fontdata, font_index, &range, 1);
 }
 
-
 #ifdef STBTT_STREAM_TYPE
 STBTT_DEF void stbtt_GetScaledFontVMetrics(STBTT_STREAM_TYPE fontdata, int index, float size, float * ascent,
                                            float * descent, float * lineGap);
@@ -4719,7 +4743,6 @@ STBTT_DEF void stbtt_GetScaledFontVMetrics(STBTT_STREAM_TYPE fontdata, int index
 STBTT_DEF void stbtt_GetScaledFontVMetrics(const unsigned char * fontdata, int index, float size, float * ascent,
                                            float * descent, float * lineGap);
 #endif
-
 
 #ifdef STBTT_STREAM_TYPE
 STBTT_DEF void stbtt_GetScaledFontVMetrics(STBTT_STREAM_TYPE fontdata, int index, float size, float * ascent,
@@ -5372,7 +5395,6 @@ static int stbtt__matchpair(stbtt_uint8 * fc, stbtt_uint32 nm, stbtt_uint8 * nam
     #pragma GCC diagnostic ignored "-Wcast-qual"
 #endif
 
-
 #ifdef STBTT_STREAM_TYPE
 STBTT_DEF int stbtt_BakeFontBitmap(STBTT_STREAM_TYPE data, int offset,
                                    float pixel_height, unsigned char * pixels, int pw, int ph,
@@ -5464,7 +5486,6 @@ STBTT_DEF int stbtt_CompareUTF8toUTF16_bigendian(const char * s1, int len1, cons
 #endif
 
 #endif // STB_TRUETYPE_IMPLEMENTATION
-
 
 // FULL VERSION HISTORY
 //

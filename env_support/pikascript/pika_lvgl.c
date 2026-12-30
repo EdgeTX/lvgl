@@ -23,6 +23,7 @@ PikaObj* pika_lv_event_listener_g;
 
 void pika_lvgl_STATE___init__(PikaObj* self) {
     obj_setInt(self, "DEFAULT", LV_STATE_DEFAULT);
+    obj_setInt(self, "ALT", LV_STATE_ALT);
     obj_setInt(self, "CHECKED", LV_STATE_CHECKED);
     obj_setInt(self, "FOCUSED", LV_STATE_FOCUSED);
     obj_setInt(self, "FOCUS_KEY", LV_STATE_FOCUS_KEY);
@@ -145,9 +146,9 @@ void pika_lvgl_PALETTE___init__(PikaObj* self) {
     obj_setInt(self, "NONE", LV_PALETTE_NONE);
 }
 
-PikaObj* pika_lvgl_scr_act(PikaObj* self) {
+PikaObj* pika_lvgl_screen_active(PikaObj* self) {
     PikaObj* new_obj = newNormalObj(New_TinyObj);
-    lv_obj_t* lv_obj = lv_scr_act();
+    lv_obj_t* lv_obj = lv_screen_active();
     obj_setPtr(new_obj, "lv_obj", lv_obj);
     return new_obj;
 }
@@ -183,9 +184,9 @@ PikaObj* pika_lvgl_palette_main(PikaObj* self, int p) {
     return new_obj;
 }
 
-PikaObj* pika_lvgl_indev_get_act(PikaObj *self){
+PikaObj* pika_lvgl_indev_get_active(PikaObj *self){
     PikaObj* new_obj = newNormalObj(New_pika_lvgl_indev_t);
-    lv_indev_t *lv_indev = lv_indev_get_act();
+    lv_indev_t *lv_indev = lv_indev_active();
     obj_setPtr(new_obj,"lv_indev", lv_indev);
     return new_obj;
 }

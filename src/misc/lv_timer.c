@@ -5,14 +5,9 @@
 /*********************
  *      INCLUDES
  *********************/
-#include "lv_timer.h"
+
+#include "lv_timer_private.h"
 #include "../core/lv_global.h"
-#include "../tick/lv_tick.h"
-#include "../stdlib/lv_mem.h"
-#include "../stdlib/lv_sprintf.h"
-#include "lv_assert.h"
-#include "lv_ll.h"
-#include "lv_profiler.h"
 
 /*********************
  *      DEFINES
@@ -42,39 +37,32 @@ static void lv_timer_handler_resume(void);
 /**********************
  *      MACROS
  **********************/
-#if LV_LOG_TRACE_TIMER
-    #define TIMER_TRACE(...) LV_LOG_TRACE(__VA_ARGS__)
+#if LV_USE_LOG && LV_LOG_TRACE_TIMER
+    #define LV_TRACE_TIMER(...) LV_LOG_TRACE(__VA_ARGS__)
 #else
-    #define TIMER_TRACE(...)
+    #define LV_TRACE_TIMER(...)
 #endif
 
 /**********************
  *   GLOBAL FUNCTIONS
  **********************/
 
-/**
- * Init the lv_timer module
- */
-void _lv_timer_core_init(void)
+void lv_timer_core_init(void)
 {
-    _lv_ll_init(timer_ll_p, sizeof(lv_timer_t));
+    lv_ll_init(timer_ll_p, sizeof(lv_timer_t));
 
     /*Initially enable the lv_timer handling*/
     lv_timer_enable(true);
 }
 
-/**
- * Call it periodically to handle lv_timers.
- * @return the time after which it must be called again
- */
 LV_ATTRIBUTE_TIMER_HANDLER uint32_t lv_timer_handler(void)
 {
-    TIMER_TRACE("begin");
+    LV_TRACE_TIMER("begin");
 
     lv_timer_state_t * state_p = &state;
     /*Avoid concurrent running of the timer handler*/
     if(state_p->already_running) {
-        TIMER_TRACE("already running, concurrent calls are not allow, returning");
+        LV_TRACE_TIMER("already running, concurrent calls are not allow, returning");
         return 1;
     }
     state_p->already_running = true;
@@ -84,7 +72,9 @@ LV_ATTRIBUTE_TIMER_HANDLER uint32_t lv_timer_handler(void)
         return 1;
     }
 
-    LV_PROFILER_BEGIN;
+    LV_PROFILER_TIMER_BEGIN;
+    lv_lock();
+
     uint32_t handler_start = lv_tick_get();
 
     if(handler_start == 0) {
@@ -103,16 +93,16 @@ LV_ATTRIBUTE_TIMER_HANDLER uint32_t lv_timer_handler(void)
         state_p->timer_deleted             = false;
         state_p->timer_created             = false;
 
-        timer_active = _lv_ll_get_head(timer_head);
+        timer_active = lv_ll_get_head(timer_head);
         while(timer_active) {
             /*The timer might be deleted if it runs only once ('repeat_count = 1')
              *So get next element until the current is surely valid*/
-            next = _lv_ll_get_next(timer_head, timer_active);
+            next = lv_ll_get_next(timer_head, timer_active);
 
             if(lv_timer_exec(timer_active)) {
                 /*If a timer was created or deleted then this or the next item might be corrupted*/
                 if(state_p->timer_created || state_p->timer_deleted) {
-                    TIMER_TRACE("Start from the first timer again because a timer was created or deleted");
+                    LV_TRACE_TIMER("Start from the first timer again because a timer was created or deleted");
                     break;
                 }
             }
@@ -121,17 +111,7 @@ LV_ATTRIBUTE_TIMER_HANDLER uint32_t lv_timer_handler(void)
         }
     } while(timer_active);
 
-    uint32_t time_until_next = LV_NO_TIMER_READY;
-    next = _lv_ll_get_head(timer_head);
-    while(next) {
-        if(!next->paused) {
-            uint32_t delay = lv_timer_time_remaining(next);
-            if(delay < time_until_next)
-                time_until_next = delay;
-        }
-
-        next = _lv_ll_get_next(timer_head, next); /*Find the next timer*/
-    }
+    uint32_t time_until_next = lv_timer_get_time_to_next();
 
     state_p->busy_time += lv_tick_elaps(handler_start);
     uint32_t idle_period_time = lv_tick_elaps(state_p->idle_period_start);
@@ -145,8 +125,28 @@ LV_ATTRIBUTE_TIMER_HANDLER uint32_t lv_timer_handler(void)
     state_p->timer_time_until_next = time_until_next;
     state_p->already_running = false; /*Release the mutex*/
 
-    TIMER_TRACE("finished (%" LV_PRIu32 " ms until the next timer call)", time_until_next);
-    LV_PROFILER_END;
+    LV_TRACE_TIMER("finished (%" LV_PRIu32 " ms until the next timer call)", time_until_next);
+    lv_unlock();
+
+    LV_PROFILER_TIMER_END;
+    return time_until_next;
+}
+
+LV_ATTRIBUTE_TIMER_HANDLER uint32_t lv_timer_get_time_to_next(void)
+{
+    uint32_t time_until_next = LV_NO_TIMER_READY;
+    lv_ll_t * timer_head = timer_ll_p;
+    lv_timer_t * next = lv_ll_get_head(timer_head);
+
+    while(next && time_until_next) {
+        if(!next->paused) {
+            uint32_t timer_remaining = lv_timer_time_remaining(next);
+            time_until_next = LV_MIN(time_until_next, timer_remaining);
+        }
+
+        next = lv_ll_get_next(timer_head, next); /*Find the next timer*/
+    }
+
     return time_until_next;
 }
 
@@ -154,36 +154,22 @@ LV_ATTRIBUTE_TIMER_HANDLER void lv_timer_periodic_handler(void)
 {
     lv_timer_state_t * state_p = &state;
     if(lv_tick_elaps(state_p->periodic_last_tick) >= state_p->timer_time_until_next) {
-        TIMER_TRACE("calling lv_timer_handler()");
+        LV_TRACE_TIMER("calling lv_timer_handler()");
         lv_timer_handler();
         state_p->periodic_last_tick = lv_tick_get();
     }
 }
 
-/**
- * Create an "empty" timer. It needs to be initialized with at least
- * `lv_timer_set_cb` and `lv_timer_set_period`
- * @return pointer to the created timer
- */
 lv_timer_t * lv_timer_create_basic(void)
 {
     return lv_timer_create(NULL, DEF_PERIOD, NULL);
 }
 
-/**
- * Create a new lv_timer
- * @param timer_xcb a callback which is the timer itself. It will be called periodically.
- *                 (the 'x' in the argument name indicates that it's not a fully generic function because it not follows
- *                  the `func_name(object, callback, ...)` convention)
- * @param period call period in ms unit
- * @param user_data custom parameter
- * @return pointer to the new timer
- */
 lv_timer_t * lv_timer_create(lv_timer_cb_t timer_xcb, uint32_t period, void * user_data)
 {
     lv_timer_t * new_timer = NULL;
 
-    new_timer = _lv_ll_ins_head(timer_ll_p);
+    new_timer = lv_ll_ins_head(timer_ll_p);
     LV_ASSERT_MALLOC(new_timer);
     if(new_timer == NULL) return NULL;
 
@@ -193,6 +179,11 @@ lv_timer_t * lv_timer_create(lv_timer_cb_t timer_xcb, uint32_t period, void * us
     new_timer->paused = 0;
     new_timer->last_run = lv_tick_get();
     new_timer->user_data = user_data;
+    new_timer->auto_delete = true;
+#if LV_USE_EXT_DATA
+    new_timer->ext_data.free_cb = NULL;
+    new_timer->ext_data.data = NULL;
+#endif
 
     state.timer_created = true;
 
@@ -201,121 +192,140 @@ lv_timer_t * lv_timer_create(lv_timer_cb_t timer_xcb, uint32_t period, void * us
     return new_timer;
 }
 
-/**
- * Set the callback to the timer (the function to call periodically)
- * @param timer pointer to a timer
- * @param timer_cb the function to call periodically
- */
 void lv_timer_set_cb(lv_timer_t * timer, lv_timer_cb_t timer_cb)
 {
+    LV_CHECK_ARG(timer != NULL, return);
     timer->timer_cb = timer_cb;
 }
 
-/**
- * Delete a lv_timer
- * @param timer pointer to timer created by timer
- */
-void lv_timer_del(lv_timer_t * timer)
+void lv_timer_delete(lv_timer_t * timer)
 {
-    _lv_ll_remove(timer_ll_p, timer);
+    if(timer == NULL) return;
+    lv_ll_remove(timer_ll_p, timer);
     state.timer_deleted = true;
+
+#if LV_USE_EXT_DATA
+    if(timer->ext_data.free_cb) {
+        timer->ext_data.free_cb(timer->ext_data.data);
+        timer->ext_data.data = NULL;
+    }
+#endif
 
     lv_free(timer);
 }
 
-/**
- * Pause/resume a timer.
- * @param timer pointer to an lv_timer
- */
 void lv_timer_pause(lv_timer_t * timer)
 {
+    LV_CHECK_ARG(timer != NULL, return);
     timer->paused = true;
 }
 
 void lv_timer_resume(lv_timer_t * timer)
 {
+    LV_CHECK_ARG(timer != NULL, return);
     timer->paused = false;
     lv_timer_handler_resume();
 }
 
-/**
- * Set new period for a lv_timer
- * @param timer pointer to a lv_timer
- * @param period the new period
- */
 void lv_timer_set_period(lv_timer_t * timer, uint32_t period)
 {
+    LV_CHECK_ARG(timer != NULL, return);
     timer->period = period;
+    lv_timer_handler_resume();
 }
 
-/**
- * Make a lv_timer ready. It will not wait its period.
- * @param timer pointer to a lv_timer.
- */
 void lv_timer_ready(lv_timer_t * timer)
 {
+    LV_CHECK_ARG(timer != NULL, return);
     timer->last_run = lv_tick_get() - timer->period - 1;
+    lv_timer_handler_resume();
 }
 
-/**
- * Set the number of times a timer will repeat.
- * @param timer pointer to a lv_timer.
- * @param repeat_count -1 : infinity;  0 : stop ;  n >0: residual times
- */
 void lv_timer_set_repeat_count(lv_timer_t * timer, int32_t repeat_count)
 {
+    LV_CHECK_ARG(timer != NULL, return);
     timer->repeat_count = repeat_count;
 }
 
-/**
- * Reset a lv_timer.
- * It will be called the previously set period milliseconds later.
- * @param timer pointer to a lv_timer.
- */
+void lv_timer_set_auto_delete(lv_timer_t * timer, bool auto_delete)
+{
+    LV_CHECK_ARG(timer != NULL, return);
+    timer->auto_delete = auto_delete;
+}
+
+void lv_timer_set_user_data(lv_timer_t * timer, void * user_data)
+{
+    LV_CHECK_ARG(timer != NULL, return);
+    timer->user_data = user_data;
+}
+
 void lv_timer_reset(lv_timer_t * timer)
 {
+    LV_CHECK_ARG(timer != NULL, return);
     timer->last_run = lv_tick_get();
     lv_timer_handler_resume();
 }
 
-/**
- * Enable or disable the whole lv_timer handling
- * @param en true: lv_timer handling is running, false: lv_timer handling is suspended
- */
 void lv_timer_enable(bool en)
 {
     state.lv_timer_run = en;
     if(en) lv_timer_handler_resume();
 }
 
-/**
- * Get idle percentage
- * @return the lv_timer idle in percentage
- */
-uint8_t lv_timer_get_idle(void)
+void lv_timer_core_deinit(void)
+{
+    lv_timer_enable(false);
+
+    lv_ll_clear(timer_ll_p);
+}
+
+uint32_t lv_timer_get_idle(void)
 {
     return state.idle_last;
 }
 
-/**
- * Get idle period start tick
- * @return the lv_timer idle period start tick
- */
 uint32_t lv_timer_get_time_until_next(void)
 {
     return state.timer_time_until_next;
 }
 
-/**
- * Iterate through the timers
- * @param timer NULL to start iteration or the previous return value to get the next timer
- * @return the next timer or NULL if there is no more timer
- */
 lv_timer_t * lv_timer_get_next(lv_timer_t * timer)
 {
-    if(timer == NULL) return _lv_ll_get_head(timer_ll_p);
-    else return _lv_ll_get_next(timer_ll_p, timer);
+    if(timer == NULL) return lv_ll_get_head(timer_ll_p);
+    else return lv_ll_get_next(timer_ll_p, timer);
 }
+
+LV_ATTRIBUTE_TIMER_HANDLER uint32_t lv_timer_handler_run_in_period(uint32_t period)
+{
+    static uint32_t last_tick = 0;
+
+    if(lv_tick_elaps(last_tick) >= period) {
+        last_tick = lv_tick_get();
+        return lv_timer_handler();
+    }
+    return 1;
+}
+
+void * lv_timer_get_user_data(lv_timer_t * timer)
+{
+    LV_CHECK_ARG(timer != NULL, return NULL);
+    return timer->user_data;
+}
+
+bool lv_timer_get_paused(lv_timer_t * timer)
+{
+    LV_CHECK_ARG(timer != NULL, return false);
+    return timer->paused;
+}
+
+#if LV_USE_EXT_DATA
+void lv_timer_set_external_data(lv_timer_t * timer, void * data, void (* free_cb)(void * data))
+{
+    LV_CHECK_ARG(timer != NULL, return);
+    timer->ext_data.data = data;
+    timer->ext_data.free_cb = free_cb;
+}
+#endif
 
 /**********************
  *   STATIC FUNCTIONS
@@ -338,15 +348,19 @@ static bool lv_timer_exec(lv_timer_t * timer)
         int32_t original_repeat_count = timer->repeat_count;
         if(timer->repeat_count > 0) timer->repeat_count--;
         timer->last_run = lv_tick_get();
-        TIMER_TRACE("calling timer callback: %p", *((void **)&timer->timer_cb));
+        LV_TRACE_TIMER("calling timer callback: %p", *((void **)&timer->timer_cb));
 
-        if(timer->timer_cb && original_repeat_count != 0) timer->timer_cb(timer);
+        if(timer->timer_cb && original_repeat_count != 0) {
+            LV_PROFILER_TIMER_BEGIN_TAG("timer_cb");
+            timer->timer_cb(timer);
+            LV_PROFILER_TIMER_END_TAG("timer_cb");
+        }
 
         if(!state.timer_deleted) {
-            TIMER_TRACE("timer callback %p finished", *((void **)&timer->timer_cb));
+            LV_TRACE_TIMER("timer callback %p finished", *((void **)&timer->timer_cb));
         }
         else {
-            TIMER_TRACE("timer callback finished");
+            LV_TRACE_TIMER("timer callback finished");
         }
 
         LV_ASSERT_MEM_INTEGRITY();
@@ -355,8 +369,14 @@ static bool lv_timer_exec(lv_timer_t * timer)
 
     if(state.timer_deleted == false) { /*The timer might be deleted by itself as well*/
         if(timer->repeat_count == 0) { /*The repeat count is over, delete the timer*/
-            TIMER_TRACE("deleting timer with %p callback because the repeat count is over", *((void **)&timer->timer_cb));
-            lv_timer_del(timer);
+            if(timer->auto_delete) {
+                LV_TRACE_TIMER("deleting timer with %p callback because the repeat count is over", *((void **)&timer->timer_cb));
+                lv_timer_delete(timer);
+            }
+            else {
+                LV_TRACE_TIMER("pausing timer with %p callback because the repeat count is over", *((void **)&timer->timer_cb));
+                lv_timer_pause(timer);
+            }
         }
     }
 
@@ -384,4 +404,13 @@ static void lv_timer_handler_resume(void)
 {
     /*If there is a timer which is ready to run then resume the timer loop*/
     state.timer_time_until_next = 0;
+    if(state.resume_cb) {
+        state.resume_cb(state.resume_data);
+    }
+}
+
+void lv_timer_handler_set_resume_cb(lv_timer_handler_resume_cb_t cb, void * data)
+{
+    state.resume_cb = cb;
+    state.resume_data = data;
 }

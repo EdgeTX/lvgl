@@ -1,16 +1,19 @@
-#include "../../lv_conf_internal.h"
-#if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN
+#include "../../lvgl_public.h"
+#if LV_USE_TLSF
 
-#include <limits.h>
-#include "lv_tlsf.h"
-#include "../../stdlib/lv_string.h"
-#include "../../misc/lv_log.h"
-#include "../../misc/lv_assert.h"
+#include "lv_tlsf_private.h"
+#include "../../lvgl_public.h"
 
 #undef  printf
 #define printf LV_LOG_ERROR
 
-#define TLSF_MAX_POOL_SIZE (LV_MEM_SIZE + LV_MEM_POOL_EXPAND_SIZE)
+#ifdef LV_MEM_POOL_EXPAND_SIZE
+    #warning LV_MEM_POOL_EXPAND_SIZE is deprecated and will be removed in the next release. Use LV_MEM_SIZE to define LVGL pool size.
+    #define TLSF_MAX_POOL_SIZE (LV_MEM_SIZE + LV_MEM_POOL_EXPAND_SIZE)
+#else
+    #define TLSF_MAX_POOL_SIZE (LV_MEM_SIZE)
+#endif
+
 
 #if !defined(_DEBUG)
     #define _DEBUG 0
@@ -80,7 +83,7 @@
     && defined (__GNUC_PATCHLEVEL__)
 
 #if defined (__SNC__)
-/* SNC for Playstation 3. */
+/* SNC for PlayStation 3. */
 
 tlsf_decl int tlsf_ffs(unsigned int word)
 {
@@ -219,16 +222,16 @@ tlsf_decl int tlsf_fls_sizet(size_t size)
 */
 
 /* Public constants: may be modified. */
-enum tlsf_public {
+typedef enum {
     /* log2 of number of linear subdivisions of block sizes. Larger
     ** values require more memory in the control structure. Values of
     ** 4 or 5 are typical.
     */
     SL_INDEX_COUNT_LOG2 = 5,
-};
+} tlsf_public;
 
 /* Private constants: do not modify. */
-enum tlsf_private {
+typedef enum {
 #if defined (TLSF_64BIT)
     /* All allocation sizes and addresses are aligned to 8 bytes. */
     ALIGN_SIZE_LOG2 = 3,
@@ -265,7 +268,7 @@ enum tlsf_private {
     FL_INDEX_COUNT = (FL_INDEX_MAX - FL_INDEX_SHIFT + 1),
 
     SMALL_BLOCK_SIZE = (1 << FL_INDEX_SHIFT),
-};
+} tlsf_private;
 
 /*
 ** Cast and min/max macros.
@@ -357,7 +360,6 @@ static const size_t block_start_offset =
 static const size_t block_size_min =
     sizeof(block_header_t) - sizeof(block_header_t *);
 static const size_t block_size_max = tlsf_cast(size_t, 1) << FL_INDEX_MAX;
-
 
 /* The TLSF control structure. */
 typedef struct control_t {
@@ -509,7 +511,9 @@ static void * align_ptr(const void * ptr, size_t align)
 static size_t adjust_request_size(size_t size, size_t align)
 {
     size_t adjust = 0;
-    if(size) {
+
+    /* align_up would wrap around and turn an impossible request into a small one */
+    if(size && size <= tlsf_cast(size_t, -1) - (align - 1)) {
         const size_t aligned = align_up(size, align);
 
         /* aligned sized must not exceed block_size_max or we'll go out of bounds on sl_bitmap */
@@ -587,8 +591,8 @@ static void remove_free_block(control_t * control, block_header_t * block, int f
 {
     block_header_t * prev = block->prev_free;
     block_header_t * next = block->next_free;
-    tlsf_assert(prev && "prev_free field can not be null");
-    tlsf_assert(next && "next_free field can not be null");
+    tlsf_assert(prev && "prev_free field cannot be null");
+    tlsf_assert(next && "next_free field cannot be null");
     next->prev_free = prev;
     prev->next_free = next;
 
@@ -888,7 +892,13 @@ int lv_tlsf_check(lv_tlsf_t tlsf)
 static void default_walker(void * ptr, size_t size, int used, void * user)
 {
     LV_UNUSED(user);
+#if LV_USE_LOG
     printf("\t%p %s size: %x (%p)\n", ptr, used ? "used" : "free", (unsigned int)size, (void *)block_from_ptr(ptr));
+#else
+    LV_UNUSED(ptr);
+    LV_UNUSED(size);
+    LV_UNUSED(used);
+#endif
 }
 
 void lv_tlsf_walk_pool(lv_pool_t pool, lv_tlsf_walker walker, void * user)
@@ -979,16 +989,10 @@ lv_pool_t lv_tlsf_add_pool(lv_tlsf_t tlsf, void * mem, size_t bytes)
         return 0;
     }
 
-    if(pool_bytes < block_size_min || pool_bytes > block_size_max) {
-#if defined (TLSF_64BIT)
-        printf("lv_tlsf_add_pool: Memory size must be between 0x%x and 0x%x00 bytes.\n",
-               (unsigned int)(pool_overhead + block_size_min),
-               (unsigned int)((pool_overhead + block_size_max) / 256));
-#else
-        printf("lv_tlsf_add_pool: Memory size must be between %u and %u bytes.\n",
-               (unsigned int)(pool_overhead + block_size_min),
-               (unsigned int)(pool_overhead + block_size_max));
-#endif
+    if(pool_bytes < block_size_min || pool_bytes >= block_size_max) {
+        printf("lv_tlsf_add_pool: Memory size must be between %zu and %zu bytes.\n",
+               pool_overhead + block_size_min,
+               pool_overhead + block_size_max - ALIGN_SIZE);
         return 0;
     }
 
@@ -1208,8 +1212,8 @@ void * lv_tlsf_realloc(lv_tlsf_t tlsf, void * ptr, size_t size)
         const size_t cursize = block_size(block);
         const size_t combined = cursize + block_size(next) + block_header_overhead;
         const size_t adjust = adjust_request_size(size, ALIGN_SIZE);
-        if(size > cursize && adjust == 0) {
-            /* The request is probably too large, fail */
+        /* size is non-zero here, so a zero adjust means the request cannot be satisfied */
+        if(adjust == 0) {
             return NULL;
         }
 
@@ -1243,4 +1247,4 @@ void * lv_tlsf_realloc(lv_tlsf_t tlsf, void * ptr, size_t size)
     return p;
 }
 
-#endif /* LV_USE_BUILTIN_MALLOC */
+#endif /*LV_USE_TLSF*/

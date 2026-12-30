@@ -1,5 +1,5 @@
-#include "../../lv_conf_internal.h"
-#if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN
+#include "../../lvgl_public.h"
+#if LV_USE_TLSF
 
 #ifndef LV_TLSF_H
 #define LV_TLSF_H
@@ -41,10 +41,7 @@
 ** SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
-#include <stddef.h>
-
-#include "../../osal/lv_os.h"
-#include "../../misc/lv_ll.h"
+#include "../../lvgl_public.h"
 
 #if defined(__cplusplus)
 extern "C" {
@@ -54,16 +51,6 @@ extern "C" {
 /* lv_pool_t: a block of memory that TLSF can manage. */
 typedef void * lv_tlsf_t;
 typedef void * lv_pool_t;
-
-typedef struct {
-#if LV_USE_OS
-    lv_mutex_t mutex;
-#endif
-    lv_tlsf_t tlsf;
-    uint32_t cur_used;
-    uint32_t max_used;
-    lv_ll_t  pool_ll;
-} lv_tlsf_state_t;
 
 /* Create/destroy a memory pool. */
 lv_tlsf_t lv_tlsf_create(void * mem);
@@ -105,4 +92,4 @@ int lv_tlsf_check_pool(lv_pool_t pool);
 
 #endif /*LV_TLSF_H*/
 
-#endif /* LV_USE_BUILTIN_MALLOC */
+#endif /*LV_USE_TLSF*/

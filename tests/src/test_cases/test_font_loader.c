@@ -25,7 +25,20 @@
  **********************/
 
 static int compare_fonts(lv_font_t * f1, lv_font_t * f2);
-void test_font_loader(void);
+void test_font_loader_with_cache(void);
+void test_font_loader_no_cache(void);
+void test_font_loader_from_buffer(void);
+void test_font_loader_dynamic(void);
+void test_font_loader_corrupt_kern(void);
+void test_font_loader_corrupt_bitmap(void);
+void test_font_loader_kern_class_out_of_range(void);
+void test_font_loader_kern_mapping_shorter_than_glyphs(void);
+void test_font_loader_corrupt_cmap(void);
+void test_font_loader_corrupt_bit_width(void);
+void test_font_loader_truncated(void);
+void test_font_loader_dynamic_from_buffer(void);
+void test_font_loader_rejects_out_of_bounds_subtable(void);
+void test_font_loader_rejects_huge_cmap_subtable_count(void);
 
 /**********************
  *  STATIC VARIABLES
@@ -39,37 +52,381 @@ void test_font_loader(void);
  *   GLOBAL FUNCTIONS
  **********************/
 
-extern lv_font_t font_1;
-extern lv_font_t font_2;
-extern lv_font_t font_3;
+/* fonts converted to C structs using the LVGL Font Converter */
+extern lv_font_t test_font_1;
+extern lv_font_t test_font_2;
+extern lv_font_t test_font_3;
 
-void test_font_loader(void)
+/* font binaries converted to plain C arrays */
+extern uint8_t const test_font_1_buf[6876];
+extern uint8_t const test_font_2_buf[7252];
+extern uint8_t const test_font_3_buf[4892];
+
+static lv_font_t * font_1_bin = NULL;
+static lv_font_t * font_2_bin = NULL;
+static lv_font_t * font_3_bin = NULL;
+
+void setUp(void)
+{
+    /* Function run before every test */
+}
+
+void tearDown(void)
+{
+    /* Function run after every test */
+
+}
+
+static void common(void)
+{
+    compare_fonts(&test_font_1, font_1_bin);
+    compare_fonts(&test_font_2, font_2_bin);
+    compare_fonts(&test_font_3, font_3_bin);
+
+    /* create labels for testing */
+    lv_obj_t * scr = lv_screen_active();
+    lv_obj_t * label1 = lv_label_create(scr);
+    lv_obj_t * label2 = lv_label_create(scr);
+    lv_obj_t * label3 = lv_label_create(scr);
+
+    lv_obj_set_flex_flow(scr, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(scr, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    lv_label_set_text(label1, "The quick brown fox jumped over the lazy dog");
+    lv_obj_set_style_text_font(label1, font_1_bin, 0);
+    lv_label_set_text(label2, "The quick brown fox jumped over the lazy dog");
+    lv_obj_set_style_text_font(label2, font_2_bin, 0);
+    lv_label_set_text(label3, "The quick brown fox jumped over the lazy dog");
+    lv_obj_set_style_text_font(label3, font_3_bin, 0);
+
+    TEST_ASSERT_EQUAL_SCREENSHOT("font_loader_1.png");
+
+    lv_obj_clean(lv_screen_active());
+
+    lv_binfont_destroy(font_1_bin);
+    lv_binfont_destroy(font_2_bin);
+    lv_binfont_destroy(font_3_bin);
+}
+
+void test_font_loader_with_cache(void)
 {
     /*Test with cache ('A' has cache)*/
-    lv_font_t * font_1_bin = lv_font_load("A:src/test_assets/font_1.fnt");
-    lv_font_t * font_2_bin = lv_font_load("A:src/test_assets/font_2.fnt");
-    lv_font_t * font_3_bin = lv_font_load("A:src/test_assets/font_3.fnt");
 
-    compare_fonts(&font_1, font_1_bin);
-    compare_fonts(&font_2, font_2_bin);
-    compare_fonts(&font_3, font_3_bin);
+    font_1_bin = lv_binfont_create("A:src/test_assets/test_font_1.fnt");
+    TEST_ASSERT_NOT_NULL(font_1_bin);
 
-    lv_font_free(font_1_bin);
-    lv_font_free(font_2_bin);
-    lv_font_free(font_3_bin);
+    font_2_bin = lv_binfont_create("A:src/test_assets/test_font_2.fnt");
+    TEST_ASSERT_NOT_NULL(font_2_bin);
 
-    /*Test with cache ('B' has NO cache)*/
-    font_1_bin = lv_font_load("B:src/test_assets/font_1.fnt");
-    font_2_bin = lv_font_load("B:src/test_assets/font_2.fnt");
-    font_3_bin = lv_font_load("B:src/test_assets/font_3.fnt");
+    font_3_bin = lv_binfont_create("A:src/test_assets/test_font_3.fnt");
+    TEST_ASSERT_NOT_NULL(font_3_bin);
 
-    compare_fonts(&font_1, font_1_bin);
-    compare_fonts(&font_2, font_2_bin);
-    compare_fonts(&font_3, font_3_bin);
+    common();
+}
 
-    lv_font_free(font_1_bin);
-    lv_font_free(font_2_bin);
-    lv_font_free(font_3_bin);
+void test_font_loader_no_cache(void)
+{
+    /*Test without cache ('B' has NO cache)*/
+
+    font_1_bin = lv_binfont_create("B:src/test_assets/test_font_1.fnt");
+    TEST_ASSERT_NOT_NULL(font_1_bin);
+
+    font_2_bin = lv_binfont_create("B:src/test_assets/test_font_2.fnt");
+    TEST_ASSERT_NOT_NULL(font_2_bin);
+
+    font_3_bin = lv_binfont_create("B:src/test_assets/test_font_3.fnt");
+    TEST_ASSERT_NOT_NULL(font_3_bin);
+
+    common();
+}
+
+void test_font_loader_from_buffer(void)
+{
+    /*Test with memfs*/
+
+    font_1_bin = lv_binfont_create_from_buffer((void *)&test_font_1_buf, sizeof(test_font_1_buf));
+    TEST_ASSERT_NOT_NULL(font_1_bin);
+
+    font_2_bin = lv_binfont_create_from_buffer((void *)&test_font_2_buf, sizeof(test_font_2_buf));
+    TEST_ASSERT_NOT_NULL(font_2_bin);
+
+    font_3_bin = lv_binfont_create_from_buffer((void *)&test_font_3_buf, sizeof(test_font_3_buf));
+    TEST_ASSERT_NOT_NULL(font_3_bin);
+
+    common();
+}
+
+void test_font_loader_dynamic(void)
+{
+    /*Load the glyph bitmaps on demand instead of loading them all into RAM*/
+
+    lv_binfont_dsc_t dsc = {
+        .dynamic_glyph_load = true,
+    };
+
+    dsc.path = "A:src/test_assets/test_font_1.fnt";
+    font_1_bin = lv_binfont_create_ex(&dsc);
+    TEST_ASSERT_NOT_NULL(font_1_bin);
+
+    dsc.path = "A:src/test_assets/test_font_2.fnt";
+    font_2_bin = lv_binfont_create_ex(&dsc);
+    TEST_ASSERT_NOT_NULL(font_2_bin);
+
+    dsc.path = "A:src/test_assets/test_font_3.fnt";
+    font_3_bin = lv_binfont_create_ex(&dsc);
+    TEST_ASSERT_NOT_NULL(font_3_bin);
+
+    /*The rendered result has to be identical to the fully loaded fonts*/
+    common();
+}
+
+void test_font_loader_dynamic_from_buffer(void)
+{
+    /*Dynamic loading from a memory mapped file*/
+
+    lv_binfont_dsc_t dsc = {
+        .dynamic_glyph_load = true,
+    };
+
+    dsc.buffer = test_font_1_buf;
+    dsc.buffer_size = sizeof(test_font_1_buf);
+    font_1_bin = lv_binfont_create_ex(&dsc);
+    TEST_ASSERT_NOT_NULL(font_1_bin);
+
+    dsc.buffer = test_font_2_buf;
+    dsc.buffer_size = sizeof(test_font_2_buf);
+    font_2_bin = lv_binfont_create_ex(&dsc);
+    TEST_ASSERT_NOT_NULL(font_2_bin);
+
+    dsc.buffer = test_font_3_buf;
+    dsc.buffer_size = sizeof(test_font_3_buf);
+    font_3_bin = lv_binfont_create_ex(&dsc);
+    TEST_ASSERT_NOT_NULL(font_3_bin);
+
+    common();
+}
+
+#if LV_USE_FONT_COMPRESSED
+/*Request a glyph through the normal (decompressing) path so the bitmap
+ *readers actually run on the loaded font.*/
+static void request_glyph_bitmap(lv_font_t * font, uint32_t letter)
+{
+    lv_font_glyph_dsc_t g_dsc;
+    TEST_ASSERT_TRUE(lv_font_get_glyph_dsc(font, &g_dsc, letter, 0));
+
+    lv_draw_buf_t * buf = lv_draw_buf_create(g_dsc.box_w, g_dsc.box_h, LV_COLOR_FORMAT_A8, 0);
+    TEST_ASSERT_NOT_NULL(buf);
+
+    /*Must return without reading past the glyph's stored data.*/
+    TEST_ASSERT_NOT_NULL(lv_font_get_glyph_bitmap(&g_dsc, buf));
+
+    lv_font_glyph_release_draw_data(&g_dsc);
+    lv_draw_buf_destroy(buf);
+}
+#endif /*LV_USE_FONT_COMPRESSED*/
+
+void test_font_loader_corrupt_bit_width(void)
+{
+    /*A glyph header field wider than 32 bits cannot be returned by read_bits().*/
+    const char * path = "A:src/test_assets/test_font_bit_width_oob.fnt";
+
+    TEST_ASSERT_NULL(lv_binfont_create(path));
+
+    lv_binfont_dsc_t dsc = {
+        .path = path,
+        .dynamic_glyph_load = true,
+    };
+    TEST_ASSERT_NULL(lv_binfont_create_ex(&dsc));
+}
+
+void test_font_loader_corrupt_kern(void)
+{
+    const char * path = "A:src/test_assets/test_font_corrupt_kern.fnt";
+
+    TEST_ASSERT_NULL(lv_binfont_create(path));
+
+    lv_binfont_dsc_t dsc = {
+        .path = path,
+        .dynamic_glyph_load = true,
+    };
+    TEST_ASSERT_NULL(lv_binfont_create_ex(&dsc));
+}
+
+/*A plain bitmap whose box does not fit its stored data is rejected.*/
+void test_font_loader_corrupt_bitmap(void)
+{
+    const char * path = "A:src/test_assets/test_font_bitmap_oob.fnt";
+
+    lv_binfont_dsc_t dsc = {
+        .path = path,
+        .dynamic_glyph_load = true,
+    };
+    TEST_ASSERT_NULL(lv_binfont_create(path));
+    TEST_ASSERT_NULL(lv_binfont_create_ex(&dsc));
+
+#if LV_USE_FONT_COMPRESSED
+    /*A truncated compressed stream is bounded at read time: the glyph has to be
+     *requested for the compressed reader to run, and doing so must not crash.*/
+    const char * path2 = "A:src/test_assets/test_font_bitmap_rle_oob.fnt";
+    lv_font_t * font = lv_binfont_create(path2);
+    TEST_ASSERT_NOT_NULL(font);
+    request_glyph_bitmap(font, 'A');
+    lv_binfont_destroy(font);
+#endif
+}
+
+/*Return a copy of test_font_1_buf and the offset of the class kerning data in it*/
+static uint8_t * dup_font_1_with_kern(uint32_t * kern_ofs)
+{
+    uint8_t * buf = lv_malloc(sizeof(test_font_1_buf));
+    TEST_ASSERT_NOT_NULL(buf);
+    lv_memcpy(buf, test_font_1_buf, sizeof(test_font_1_buf));
+
+    uint32_t i;
+    for(i = 0; i + 8 < sizeof(test_font_1_buf); i++) {
+        if(lv_memcmp(&buf[i], "kern", 4) == 0) break;
+    }
+    TEST_ASSERT_LESS_THAN_UINT32(sizeof(test_font_1_buf) - 8, i);
+
+    /*"kern", format(1) + padding(3), mapping length(2), rows(1), cols(1), left[], right[], values[]*/
+    TEST_ASSERT_EQUAL_UINT8(3, buf[i + 4]);
+    *kern_ofs = i + 8;
+    return buf;
+}
+
+void test_font_loader_kern_class_out_of_range(void)
+{
+    uint32_t ofs;
+    uint8_t * buf = dup_font_1_with_kern(&ofs);
+
+    /*The unmodified font loads*/
+    lv_font_t * font = lv_binfont_create_from_buffer(buf, sizeof(test_font_1_buf));
+    TEST_ASSERT_NOT_NULL(font);
+    lv_binfont_destroy(font);
+
+    uint16_t mapping_len = buf[ofs] | (buf[ofs + 1] << 8);
+    uint8_t rows = buf[ofs + 2];
+    uint8_t cols = buf[ofs + 3];
+    uint8_t * left = &buf[ofs + 4];
+    uint8_t * right = &buf[ofs + 4 + mapping_len];
+
+    /*A left class greater than the number of rows would index past class_pair_values*/
+    left[mapping_len - 1] = rows + 1;
+    TEST_ASSERT_NULL(lv_binfont_create_from_buffer(buf, sizeof(test_font_1_buf)));
+    left[mapping_len - 1] = 0;
+
+    /*Same for a right class greater than the number of columns*/
+    right[mapping_len - 1] = cols + 1;
+    TEST_ASSERT_NULL(lv_binfont_create_from_buffer(buf, sizeof(test_font_1_buf)));
+    right[mapping_len - 1] = 0;
+
+    font = lv_binfont_create_from_buffer(buf, sizeof(test_font_1_buf));
+    TEST_ASSERT_NOT_NULL(font);
+    lv_binfont_destroy(font);
+
+    lv_free(buf);
+}
+
+void test_font_loader_kern_mapping_shorter_than_glyphs(void)
+{
+    uint32_t ofs;
+    uint8_t * buf = dup_font_1_with_kern(&ofs);
+
+    /*The class mappings are indexed by glyph id, so they must cover every glyph*/
+    uint16_t mapping_len = buf[ofs] | (buf[ofs + 1] << 8);
+    mapping_len--;
+    buf[ofs] = mapping_len & 0xff;
+    buf[ofs + 1] = mapping_len >> 8;
+    TEST_ASSERT_NULL(lv_binfont_create_from_buffer(buf, sizeof(test_font_1_buf)));
+
+    lv_free(buf);
+}
+
+/*A cmap must not reference glyphs that the loca table doesn't describe.*/
+void test_font_loader_corrupt_cmap(void)
+{
+    const char * path = "A:src/test_assets/test_font_cmap_glyph_oob.fnt";
+
+    lv_binfont_dsc_t dsc = {
+        .path = path,
+        .dynamic_glyph_load = true,
+    };
+    TEST_ASSERT_NULL(lv_binfont_create(path));
+    TEST_ASSERT_NULL(lv_binfont_create_ex(&dsc));
+}
+
+void test_font_loader_truncated(void)
+{
+    const char * path = "A:src/test_assets/test_font_truncated.fnt";
+
+    lv_binfont_dsc_t dsc = {
+        .path = path,
+        .dynamic_glyph_load = true,
+    };
+    TEST_ASSERT_NULL(lv_binfont_create(path));
+    TEST_ASSERT_NULL(lv_binfont_create_ex(&dsc));
+}
+
+/*The subtable data has to stay inside the cmap section. A crafted font can point a
+ *subtable past the end of the section while the read itself stays inside the file, which
+ *used to load silently and expose data from the following table.*/
+void test_font_loader_rejects_out_of_bounds_subtable(void)
+{
+    const char * path = "A:src/test_assets/test_font_cmap_data_oob.fnt";
+
+    lv_binfont_dsc_t dsc = {
+        .path = path,
+        .dynamic_glyph_load = true,
+    };
+    TEST_ASSERT_NULL(lv_binfont_create(path));
+    TEST_ASSERT_NULL(lv_binfont_create_ex(&dsc));
+}
+
+/*The subtable count is read from the file, so it must not be used as an allocation size
+ *before it is bounded to the section it belongs to.*/
+void test_font_loader_rejects_huge_cmap_subtable_count(void)
+{
+    const char * path = "A:src/test_assets/test_font_count_oob.fnt";
+
+    lv_binfont_dsc_t dsc = {
+        .path = path,
+        .dynamic_glyph_load = true,
+    };
+    TEST_ASSERT_NULL(lv_binfont_create(path));
+    TEST_ASSERT_NULL(lv_binfont_create_ex(&dsc));
+}
+
+void test_font_loader_reload(void)
+{
+    /*Reload a font which is being used by a label*/
+    lv_obj_t * scr = lv_screen_active();
+    lv_obj_t * label = lv_label_create(scr);
+    lv_obj_center(label);
+    lv_label_set_text(label, "The quick brown fox jumped over the lazy dog");
+
+    lv_font_t style_font;
+    lv_font_t * font;
+    font = lv_binfont_create("A:src/test_assets/test_font_2.fnt");
+    TEST_ASSERT_NOT_NULL(font);
+    lv_memcpy(&style_font, font, sizeof(lv_font_t));
+
+    lv_obj_set_style_text_font(label, &style_font, 0);
+
+    TEST_ASSERT_EQUAL_SCREENSHOT("font_loader_2.png");
+
+    lv_binfont_destroy(font);
+
+    font = lv_binfont_create("A:src/test_assets/test_font_3.fnt");
+    TEST_ASSERT_NOT_NULL(font);
+    lv_memcpy(&style_font, font, sizeof(lv_font_t));
+
+    lv_obj_report_style_change(NULL);
+
+    TEST_ASSERT_EQUAL_SCREENSHOT("font_loader_3.png");
+
+    lv_obj_delete(label);
+
+    lv_binfont_destroy(font);
 }
 
 static int compare_fonts(lv_font_t * f1, lv_font_t * f2)
@@ -191,7 +548,9 @@ static int compare_fonts(lv_font_t * f1, lv_font_t * f2)
     lv_font_fmt_txt_glyph_dsc_t * glyph_dsc2 = (lv_font_fmt_txt_glyph_dsc_t *)dsc2->glyph_dsc;
 
     for(int i = 0; i < total_glyphs; ++i) {
-        if(i < total_glyphs - 1) {
+        /*A dynamically loaded font has no `glyph_bitmap` array, the screenshot comparison of the
+         *caller covers its glyphs instead*/
+        if(i < total_glyphs - 1 && !dsc2->are_glyphs_dynamic_loaded) {
             int size1 = glyph_dsc1[i + 1].bitmap_index - glyph_dsc1[i].bitmap_index;
 
             if(size1 > 0) {
@@ -217,4 +576,3 @@ static int compare_fonts(lv_font_t * f1, lv_font_t * f2)
  **********************/
 
 #endif // LV_BUILD_TEST
-

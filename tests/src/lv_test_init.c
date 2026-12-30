@@ -1,65 +1,82 @@
-#if LV_BUILD_TEST
+#if LV_BUILD_TEST || LV_BUILD_TEST_PERF
 #include "lv_test_init.h"
-#include "lv_test_indev.h"
-#include <sys/time.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <assert.h>
 #include "../unity/unity.h"
 
-#define HOR_RES 800
-#define VER_RES 480
-
-static void hal_init(void);
-static void dummy_flush_cb(lv_disp_t * disp, const lv_area_t * area, uint8_t * color_p);
-
-lv_indev_t * lv_test_mouse_indev;
-lv_indev_t * lv_test_keypad_indev;
-lv_indev_t * lv_test_encoder_indev;
-
-lv_color32_t test_fb[HOR_RES * VER_RES];
+static void test_log_print_cb(lv_log_level_t level, const char * buf);
 
 void lv_test_init(void)
 {
     lv_init();
-    hal_init();
+
+    lv_log_register_print_cb(test_log_print_cb);
+
+#if LV_USE_PROFILER && LV_USE_PROFILER_BUILTIN
+    /* Disable profiler, to reduce redundant profiler log printing  */
+    lv_profiler_builtin_set_enable(false);
+#endif
+
+#if LV_USE_DRAW_NANOVG && LV_USE_NANOVG_TEST_HEADLESS
+    lv_display_t * egl_disp = lv_test_display_egl_create(LV_TEST_DISPLAY_HOR_RES, LV_TEST_DISPLAY_VER_RES);
+    /* LV_ASSERT_MSG is always compiled in (unlike assert() under NDEBUG) and
+     * triggers LV_ASSERT_HANDLER, so a fatal setup failure is reported reliably. */
+    LV_ASSERT_MSG(egl_disp != NULL, "EGL headless display creation failed");
+#else
+    lv_test_display_create(LV_TEST_DISPLAY_HOR_RES, LV_TEST_DISPLAY_VER_RES);
+#endif
+    lv_test_indev_create_all();
+    lv_test_fs_init();
+
+#if LV_USE_GESTURE_RECOGNITION
+    lv_test_indev_gesture_create();
+#endif
+
+#if LV_USE_SYSMON
+#if LV_USE_MEM_MONITOR
+    lv_sysmon_hide_memory(lv_display_get_default());
+#endif
+#if LV_USE_PERF_MONITOR
+    lv_sysmon_hide_performance(lv_display_get_default());
+#endif
+#endif
 }
 
 void lv_test_deinit(void)
 {
-    lv_mem_deinit();
+#if LV_USE_GESTURE_RECOGNITION
+    lv_test_indev_gesture_delete();
+#endif
+    lv_test_indev_delete_all();
+
+#if LV_USE_DRAW_NANOVG && LV_USE_NANOVG_TEST_HEADLESS
+    /* Capture the EGL context before lv_deinit() deletes the display, then release
+     * the EGL/GL resources after lv_deinit() has destroyed the NanoVG draw unit. */
+    void * egl_ctx = lv_test_display_egl_get_context(lv_display_get_default());
+    lv_deinit();
+    lv_test_display_egl_cleanup(egl_ctx);
+#else
+    lv_deinit();
+#endif
 }
 
-static void hal_init(void)
+static void test_log_print_cb(lv_log_level_t level, const char * buf)
 {
-    lv_disp_t * disp = lv_disp_create(HOR_RES, VER_RES);
-    lv_disp_set_draw_buffers(disp, test_fb, NULL, HOR_RES * VER_RES, LV_DISP_RENDER_MODE_DIRECT);
-    lv_disp_set_flush_cb(disp, dummy_flush_cb);
+    if(level < LV_LOG_LEVEL_WARN) {
+        return;
+    }
 
-    lv_test_mouse_indev = lv_indev_create();
-    lv_indev_set_type(lv_test_mouse_indev, LV_INDEV_TYPE_POINTER);
-    lv_indev_set_read_cb(lv_test_mouse_indev,  lv_test_mouse_read_cb);
-
-    lv_test_keypad_indev = lv_indev_create();
-    lv_indev_set_type(lv_test_keypad_indev, LV_INDEV_TYPE_KEYPAD);
-    lv_indev_set_read_cb(lv_test_keypad_indev,  lv_test_keypad_read_cb);
-
-    lv_test_encoder_indev = lv_indev_create();
-    lv_indev_set_type(lv_test_encoder_indev, LV_INDEV_TYPE_ENCODER);
-    lv_indev_set_read_cb(lv_test_encoder_indev,  lv_test_encoder_read_cb);
-
-}
-
-static void dummy_flush_cb(lv_disp_t * disp, const lv_area_t * area, uint8_t * color_p)
-{
-    LV_UNUSED(area);
-    LV_UNUSED(color_p);
-
-    lv_disp_flush_ready(disp);
+    TEST_PRINTF(buf);
 }
 
 void lv_test_assert_fail(void)
 {
-    // Handle error on test
+    /*Flush the output*/
+    fflush(stdout);
+
+    /*Handle error on test*/
+    assert(false);
 }
 
 #endif

@@ -6,12 +6,9 @@
 /*********************
  *      INCLUDES
  *********************/
-#include "lv_os.h"
+#include "lv_os_private.h"
 
 #if LV_USE_OS == LV_OS_PTHREAD
-
-#include <errno.h>
-#include "../misc/lv_log.h"
 
 /*********************
  *      DEFINES
@@ -26,6 +23,7 @@
  **********************/
 static void * generic_callback(void * user_data);
 
+
 /**********************
  *  STATIC VARIABLES
  **********************/
@@ -38,87 +36,102 @@ static void * generic_callback(void * user_data);
  *   GLOBAL FUNCTIONS
  **********************/
 
-lv_res_t lv_thread_init(lv_thread_t * thread, lv_thread_prio_t prio, void (*callback)(void *), size_t stack_size,
-                        void * user_data)
+lv_result_t lv_thread_init(lv_thread_t * thread, const char * const name,
+                           lv_thread_prio_t prio, void (*callback)(void *),
+                           size_t stack_size, void * user_data)
 {
+    LV_UNUSED(name);
     LV_UNUSED(prio);
-    LV_UNUSED(stack_size);
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, stack_size);
     thread->callback = callback;
     thread->user_data = user_data;
-    pthread_create(&thread->thread, NULL, generic_callback, thread);
-    return LV_RES_OK;
+    pthread_create(&thread->thread, &attr, generic_callback, thread);
+    pthread_attr_destroy(&attr);
+    return LV_RESULT_OK;
 }
 
-lv_res_t lv_thread_delete(lv_thread_t * thread)
+lv_result_t lv_thread_delete(lv_thread_t * thread)
 {
-    LV_UNUSED(thread);
-    /*How?*/
-    return LV_RES_OK;
+    int ret = pthread_join(thread->thread, NULL);
+    if(ret != 0) {
+        LV_LOG_WARN("Error: %d", ret);
+        return LV_RESULT_INVALID;
+    }
+
+    return LV_RESULT_OK;
 }
 
-lv_res_t lv_mutex_init(lv_mutex_t * mutex)
+lv_result_t lv_mutex_init(lv_mutex_t * mutex)
 {
-    int ret = pthread_mutex_init(mutex, NULL);
+    pthread_mutexattr_t attr;
+
+    pthread_mutexattr_init(&attr);
+    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+    int ret = pthread_mutex_init(mutex, &attr);
+    pthread_mutexattr_destroy(&attr);
+
     if(ret) {
         LV_LOG_WARN("Error: %d", ret);
-        return LV_RES_INV;
+        return LV_RESULT_INVALID;
     }
     else {
-        return LV_RES_OK;
+        return LV_RESULT_OK;
     }
 }
 
-lv_res_t lv_mutex_lock(lv_mutex_t * mutex)
+lv_result_t lv_mutex_lock(lv_mutex_t * mutex)
 {
     int ret = pthread_mutex_lock(mutex);
     if(ret) {
         LV_LOG_WARN("Error: %d", ret);
-        return LV_RES_INV;
+        return LV_RESULT_INVALID;
     }
     else {
-        return LV_RES_OK;
+        return LV_RESULT_OK;
     }
 }
 
-lv_res_t lv_mutex_lock_isr(lv_mutex_t * mutex)
+lv_result_t lv_mutex_lock_isr(lv_mutex_t * mutex)
 {
     int ret = pthread_mutex_lock(mutex);
     if(ret) {
         LV_LOG_WARN("Error: %d", ret);
-        return LV_RES_INV;
+        return LV_RESULT_INVALID;
     }
     else {
-        return LV_RES_OK;
+        return LV_RESULT_OK;
     }
 }
 
-lv_res_t lv_mutex_unlock(lv_mutex_t * mutex)
+lv_result_t lv_mutex_unlock(lv_mutex_t * mutex)
 {
     int ret = pthread_mutex_unlock(mutex);
     if(ret) {
         LV_LOG_WARN("Error: %d", ret);
-        return LV_RES_INV;
+        return LV_RESULT_INVALID;
     }
     else {
-        return LV_RES_OK;
+        return LV_RESULT_OK;
     }
 }
 
-lv_res_t lv_mutex_delete(lv_mutex_t * mutex)
+lv_result_t lv_mutex_delete(lv_mutex_t * mutex)
 {
     pthread_mutex_destroy(mutex);
-    return LV_RES_OK;
+    return LV_RESULT_OK;
 }
 
-lv_res_t lv_thread_sync_init(lv_thread_sync_t * sync)
+lv_result_t lv_thread_sync_init(lv_thread_sync_t * sync)
 {
     pthread_mutex_init(&sync->mutex, 0);
     pthread_cond_init(&sync->cond, 0);
     sync->v = false;
-    return LV_RES_OK;
+    return LV_RESULT_OK;
 }
 
-lv_res_t lv_thread_sync_wait(lv_thread_sync_t * sync)
+lv_result_t lv_thread_sync_wait(lv_thread_sync_t * sync)
 {
     pthread_mutex_lock(&sync->mutex);
     while(!sync->v) {
@@ -126,24 +139,43 @@ lv_res_t lv_thread_sync_wait(lv_thread_sync_t * sync)
     }
     sync->v = false;
     pthread_mutex_unlock(&sync->mutex);
-    return LV_RES_OK;
+    return LV_RESULT_OK;
 }
 
-lv_res_t lv_thread_sync_signal(lv_thread_sync_t * sync)
+lv_result_t lv_thread_sync_signal(lv_thread_sync_t * sync)
 {
     pthread_mutex_lock(&sync->mutex);
     sync->v = true;
     pthread_cond_signal(&sync->cond);
     pthread_mutex_unlock(&sync->mutex);
 
-    return LV_RES_OK;
+    return LV_RESULT_OK;
 }
 
-lv_res_t lv_thread_sync_delete(lv_thread_sync_t * sync)
+lv_result_t lv_thread_sync_delete(lv_thread_sync_t * sync)
 {
     pthread_mutex_destroy(&sync->mutex);
     pthread_cond_destroy(&sync->cond);
-    return LV_RES_OK;
+    return LV_RESULT_OK;
+}
+
+lv_result_t lv_thread_sync_signal_isr(lv_thread_sync_t * sync)
+{
+    LV_UNUSED(sync);
+    return LV_RESULT_INVALID;
+}
+
+#ifndef __linux__
+uint32_t lv_os_get_idle_percent(void)
+{
+    return lv_timer_get_idle();
+}
+#endif
+
+void lv_sleep_ms(uint32_t ms)
+{
+    /* Just call standard posix sleep function */
+    usleep(ms * 1000);
 }
 
 /**********************
@@ -156,5 +188,6 @@ static void * generic_callback(void * user_data)
     thread->callback(thread->user_data);
     return NULL;
 }
+
 
 #endif /*LV_USE_OS == LV_OS_PTHREAD*/

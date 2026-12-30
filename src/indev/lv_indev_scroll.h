@@ -13,7 +13,7 @@ extern "C" {
 /*********************
  *      INCLUDES
  *********************/
-#include "../core/lv_obj.h"
+#include "../lvgl_public.h"
 
 /*********************
  *      DEFINES
@@ -31,13 +31,13 @@ extern "C" {
  * Handle scrolling. Called by LVGL during input device processing
  * @param indev      pointer to an input device
  */
-void _lv_indev_scroll_handler(lv_indev_t * indev);
+void lv_indev_scroll_handler(lv_indev_t * indev);
 
 /**
  * Handle throwing after scrolling. Called by LVGL during input device processing
  * @param indev      pointer to an input device
  */
-void _lv_indev_scroll_throw_handler(lv_indev_t * indev);
+void lv_indev_scroll_throw_handler(lv_indev_t * indev);
 
 /**
  * Predict where would a scroll throw end
@@ -45,7 +45,7 @@ void _lv_indev_scroll_throw_handler(lv_indev_t * indev);
  * @param dir `     LV_DIR_VER` or `LV_DIR_HOR`
  * @return          the difference compared to the current position when the throw would be finished
  */
-lv_coord_t lv_indev_scroll_throw_predict(lv_indev_t * indev, lv_dir_t dir);
+int32_t lv_indev_scroll_throw_predict(lv_indev_t * indev, lv_dir_t dir);
 
 /**
  * Get the distance of the nearest snap point
