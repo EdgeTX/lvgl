@@ -79,7 +79,7 @@ typedef struct _lv_global_t {
     lv_display_t * disp_default;
 
     lv_ll_t style_trans_ll;
-    bool style_refresh;
+    uint32_t style_refresh_disable_count;
     /** Number of widgets that currently have blur or a drop shadow (see
      * lv_obj_t::has_blur). If it is zero lv_obj_invalidate_expand_blur() is skipped. */
     uint32_t blur_obj_cnt;

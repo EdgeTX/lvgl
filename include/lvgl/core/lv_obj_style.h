@@ -217,7 +217,7 @@ bool lv_obj_style_get_disabled(lv_obj_t * obj, const lv_style_t * style, lv_styl
 
 /**
  * Enable or disable automatic style refreshing when a new style is added/removed to/from an object
- * or any other style change happens.
+ * or any other style change happens. Disables nest. Match each disable with an enable.
  * @param en        true: enable refreshing; false: disable refreshing
  */
 void lv_obj_enable_style_refresh(bool en);

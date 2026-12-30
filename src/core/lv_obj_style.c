@@ -22,7 +22,7 @@
  *      DEFINES
  *********************/
 #define MY_CLASS (&lv_obj_class)
-#define style_refr LV_GLOBAL_DEFAULT()->style_refresh
+#define style_pause_count LV_GLOBAL_DEFAULT()->style_refresh_disable_count
 #define style_trans_ll_p &(LV_GLOBAL_DEFAULT()->style_trans_ll)
 #define _style_custom_prop_flag_lookup_table LV_GLOBAL_DEFAULT()->style_custom_prop_flag_lookup_table
 #define STYLE_PROP_SHIFTED(prop) ((uint32_t)1 << ((prop) >> 3))
@@ -256,7 +256,7 @@ void lv_obj_remove_style_all(lv_obj_t * obj)
 
 void lv_obj_report_style_change(lv_style_t * style)
 {
-    if(!style_refr) return;
+    if(style_pause_count > 0) return;
     lv_display_t * d = lv_display_get_next(NULL);
 
     while(d) {
@@ -272,7 +272,7 @@ void lv_obj_refresh_style(lv_obj_t * obj, lv_part_t part, lv_style_prop_t prop)
 {
     LV_CHECK_OBJ(obj, MY_CLASS, return);
 
-    if(!style_refr) return;
+    if(style_pause_count > 0) return;
 
     LV_PROFILER_STYLE_BEGIN;
 
@@ -378,7 +378,8 @@ bool lv_obj_style_get_disabled(lv_obj_t * obj, const lv_style_t * style, lv_styl
 
 void lv_obj_enable_style_refresh(bool en)
 {
-    style_refr = en;
+    if(!en) style_pause_count++;
+    else if(style_pause_count > 0) style_pause_count--;
 }
 
 lv_style_value_t lv_obj_get_style_prop(const lv_obj_t * obj, lv_part_t part, lv_style_prop_t prop)

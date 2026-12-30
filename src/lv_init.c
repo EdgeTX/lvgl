@@ -117,7 +117,6 @@ static inline void lv_global_init(lv_global_t * global)
     lv_ll_init(&(global->indev_ll), sizeof(lv_indev_t));
 
     global->memory_zero = ZERO_MEM_SENTINEL;
-    global->style_refresh = true;
     global->layout_count = LV_LAYOUT_LAST;
     global->style_last_custom_prop_id = (uint32_t)LV_STYLE_LAST_BUILT_IN_PROP;
     global->event_last_register_id = LV_EVENT_LAST;
